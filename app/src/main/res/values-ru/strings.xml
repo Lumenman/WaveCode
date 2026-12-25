@@ -1,0 +1,33 @@
+<resources>
+    <string name="take_photo">Снять код</string>
+    <string name="open_file">Открыть</string>
+    <string name="play">Слушать</string>
+    <string name="pause">Пауза</string>
+    <string name="position">Место в записи</string>
+    <string name="hint">Снимите код целиком: обе толстые полосы и квадраты под ними.</string>
+    <string name="working">Читаю код…</string>
+    <string name="no_code">Код не найден. Обе толстые полосы должны быть видны целиком.</string>
+    <string name="no_camera">Не найдено приложение камеры.</string>
+    <string name="failed">Ошибка: %s</string>
+    <string name="record">Записать звук</string>
+    <string name="stop">Остановить</string>
+    <string name="pick_one">Выберите или снимки, или один звук.</string>
+    <string name="recording">Запись: %1$d с, предел %2$d с</string>
+    <string name="making">Делаю код…</string>
+    <string name="saved">Звук %1$.1f с, картинок: %2$d. Сохранено в галерею, Pictures/WaveCode.</string>
+    <string name="cut">Взяты только первые %d минуты.</string>
+    <string name="caption">%1$d/%2$d   %3$.1f с</string>
+    <string name="too_short">Слишком коротко: нужно хотя бы %d с звука.</string>
+    <string name="no_sound">В этом файле нет звука.</string>
+    <string name="no_mic">Для записи нужен доступ к микрофону.</string>
+    <string name="done">Звук %1$.1f с. Чтение заняло %2$.1f с, синтез %3$.1f с.</string>
+    <string name="working_many">Читаю %1$d из %2$d…</string>
+    <string name="read_many">Прочитано картинок: %1$d из %2$d, звук %3$.1f с.</string>
+    <string name="bad">Не прочитаны: %s.</string>
+    <string name="stopping">Останавливаю…</string>
+    <string name="cancelled">Остановлено.</string>
+    <string name="save_sound">Сохранить звук</string>
+    <string name="sound_saved">Звук сохранён: Music/WaveCode/%s</string>
+    <string name="help">Справка</string>
+    <string name="help_text"><b>Сделать код.</b> Красный кружок записывает звук, папка открывает звуковой файл: от 2 секунд до 3 минут. Звук длиннее 30 секунд делится на несколько картинок. Они сохраняются в Pictures/WaveCode.\n\n<b>Напечатать.</b> По размеру листа, одна картинка на лист. Не обрезайте толстые полосы по краям и квадраты под кодом. Подойдёт и лазерный, и струйный принтер.\n\n<b>Прочитать.</b> Положите лист ровно, при хорошем свете, и нажмите на фотоаппарат. Снимите код целиком: обе толстые полосы и квадраты под ними.\n\n<b>Несколько частей.</b> Снимите каждую отдельно, затем нажмите на папку и выберите все снимки сразу. Они прозвучат по порядку имён файлов.\n\n<b>Сохранить.</b> Дискета справа от полосы запишет всё прочитанное одним файлом в Music/WaveCode.\n\nКартинку можно открыть и без печати. Лучше брать исходный файл: сжатая мессенджером копия звучит хуже.\n\n<b>Значки.</b> Квадрат останавливает начатое. Долгое нажатие показывает подпись значка.</string>
+</resources>

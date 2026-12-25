@@ -1,0 +1,33 @@
+<resources>
+    <string name="take_photo">Photograph a code</string>
+    <string name="open_file">Open</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="position">Position</string>
+    <string name="hint">Photograph the whole code, with both thick bars and the squares under it.</string>
+    <string name="working">Reading the code…</string>
+    <string name="no_code">No code found. Both thick bars must be fully visible.</string>
+    <string name="no_camera">No camera app found.</string>
+    <string name="failed">Error: %s</string>
+    <string name="record">Record a sound</string>
+    <string name="stop">Stop</string>
+    <string name="pick_one">Choose either pictures or one sound.</string>
+    <string name="recording">Recording: %1$d s of %2$d at most</string>
+    <string name="making">Making the code…</string>
+    <string name="saved">%1$.1f s of sound, pictures: %2$d. Saved to the gallery, Pictures/WaveCode.</string>
+    <string name="cut">Only the first %d minutes were taken.</string>
+    <string name="caption">%1$d/%2$d   %3$.1f s</string>
+    <string name="too_short">Too short: at least %d s of sound is needed.</string>
+    <string name="no_sound">There is no sound in this file.</string>
+    <string name="no_mic">Recording needs access to the microphone.</string>
+    <string name="done">%1$.1f s of sound. Reading took %2$.1f s, sound %3$.1f s.</string>
+    <string name="working_many">Reading %1$d of %2$d…</string>
+    <string name="read_many">Pictures read: %1$d of %2$d, %3$.1f s of sound.</string>
+    <string name="bad">Not read: %s.</string>
+    <string name="stopping">Stopping…</string>
+    <string name="cancelled">Stopped.</string>
+    <string name="save_sound">Save the sound</string>
+    <string name="sound_saved">Sound saved: Music/WaveCode/%s</string>
+    <string name="help">Help</string>
+    <string name="help_text"><b>Make a code.</b> The red circle records a sound, the folder opens a sound file: from 2 seconds to 3 minutes. A sound longer than 30 seconds is split into several pictures. They are saved to Pictures/WaveCode.\n\n<b>Print.</b> Fit to the page, one picture per sheet. Do not cut off the thick bars at the edges or the squares under the code. Both laser and inkjet printers will do.\n\n<b>Read.</b> Lay the sheet flat, in good light, and tap the camera. Photograph the whole code: both thick bars and the squares under them.\n\n<b>Several parts.</b> Photograph each one separately, then tap the folder and select all the pictures at once. They play in the order of their file names.\n\n<b>Save.</b> The floppy disk to the right of the slider writes everything that was read to one file in Music/WaveCode.\n\nA picture can also be opened without printing. Use the original file: a copy compressed by a messenger sounds worse.\n\n<b>Icons.</b> The square stops what was started. A long press shows the name of an icon.</string>
+</resources>

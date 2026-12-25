@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Вертикальный экран; для горизонтального то же самое переставляет MainActivity.arrange -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/screen"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:fitsSystemWindows="true" android:orientation="vertical">
+
+    <LinearLayout android:id="@+id/work" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:orientation="vertical">
+
+        <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+            <ImageView android:id="@+id/picture" android:layout_width="match_parent" android:layout_height="match_parent"
+                android:importantForAccessibility="no" android:scaleType="fitXY" />
+            <View android:id="@+id/cursor" android:layout_width="2dp" android:layout_height="match_parent"
+                android:background="#E53935" android:visibility="gone" />
+            <ProgressBar android:id="@+id/progress" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_gravity="center" android:visibility="gone" />
+        </FrameLayout>
+
+        <LinearLayout android:id="@+id/controls" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:gravity="center_vertical" android:orientation="vertical" android:paddingHorizontal="4dp">
+
+            <LinearLayout android:id="@+id/bar" android:layout_width="match_parent" android:layout_height="wrap_content">
+                <ImageButton android:id="@+id/play" style="?android:attr/borderlessButtonStyle" android:layout_width="56dp" android:layout_height="56dp"
+                    android:contentDescription="@string/play" android:src="@drawable/play_pause" android:tooltipText="@string/play" />
+                <SeekBar android:id="@+id/seek" android:layout_width="0dp" android:layout_height="56dp" android:layout_weight="1"
+                    android:contentDescription="@string/position" />
+                <ImageButton android:id="@+id/save" style="?android:attr/borderlessButtonStyle" android:layout_width="56dp" android:layout_height="56dp"
+                    android:contentDescription="@string/save_sound" android:src="@drawable/save" android:tooltipText="@string/save_sound" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/line" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:gravity="center_vertical">
+                <TextView android:id="@+id/status" android:layout_width="0dp" android:layout_height="wrap_content"
+                    android:layout_weight="1" android:accessibilityLiveRegion="polite" android:gravity="center"
+                    android:paddingHorizontal="8dp" android:text="@string/hint" />
+                <Button android:id="@+id/help" style="?android:attr/borderlessButtonStyle" android:layout_width="56dp"
+                    android:layout_height="48dp" android:contentDescription="@string/help" android:text="\?" android:textSize="24sp" />
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <LinearLayout android:id="@+id/icons" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingBottom="8dp">
+        <ImageButton android:id="@+id/photo" style="?android:attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="64dp" android:layout_weight="1"
+            android:contentDescription="@string/take_photo" android:src="@drawable/camera" android:tooltipText="@string/take_photo" />
+        <ImageButton android:id="@+id/record" style="?android:attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="64dp" android:layout_weight="1"
+            android:contentDescription="@string/record" android:src="@drawable/record_stop" android:tooltipText="@string/record" />
+        <ImageButton android:id="@+id/open" style="?android:attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="64dp" android:layout_weight="1"
+            android:contentDescription="@string/open_file" android:src="@drawable/open_stop" android:tooltipText="@string/open_file" />
+    </LinearLayout>
+</LinearLayout>

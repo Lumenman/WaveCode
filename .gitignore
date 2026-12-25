@@ -1,0 +1,11 @@
+.gradle/
+.idea/
+.kotlin/
+build/
+local.properties
+__pycache__/
+
+# Снимки, пробные коды и голоса: личное и чужое, не публикуем
+samples/
+# Собранные APK и результаты опытов
+out/
