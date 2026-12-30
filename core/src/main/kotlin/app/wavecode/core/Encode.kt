@@ -59,25 +59,17 @@ fun resample(x: FloatArray, rate: Int): FloatArray {
     return out
 }
 
-/** Границы частей, отсчёты: частей - наименьшее число (не длиннее MAX_SECONDS), граница - самые тихие 0,1 с. */
-internal fun cuts(x: FloatArray): List<Int> {
-    val h = SR / 50
-    val p = DoubleArray(x.size / h) { i -> var s = 0.0; for (j in i * h until i * h + h) s += x[j] * x[j]; s }
-    val e = DoubleArray(p.size) { i -> var s = 0.0; for (j in max(0, i - 2)..min(p.size - 1, i + 2)) s += p[j]; s }
-    val top = MAX_SECONDS * 50
-    val n = x.size / h.toDouble()
-    val parts = if (n <= top) 1 else ceil(n / (top - 50)).toInt() // - 1 с: остаётся место для выбора паузы
-    val b = mutableListOf(0)
-    for (left in parts - 1 downTo 1) {
-        val hi = b.last() + top
-        val lo = maxOf(hi - 8 * 50, ceil(n - left * top).toInt(), b.last() + 50)
-        b += (lo until hi).minByOrNull { e[it] }!!
-    }
-    return b.map { it * h } + x.size
+/** Границы частей для [size] отсчётов: ровно по [seconds], остаток не короче MIN_PART - тогда последняя граница дальше конца звука. */
+internal fun cuts(size: Int, seconds: Int = MAX_SECONDS): List<Int> {
+    val part = seconds * SR
+    val full = (size - 1) / part // целых частей перед последней
+    return List(full + 1) { it * part } + if (full == 0) size else max(size, full * part + MIN_PART * SR)
 }
 
-/** Звук -> картинки кодов (без подписи: её рисует приложение). */
-fun encode(x: FloatArray): List<Gray> {
+/** Звук -> картинки кодов по [seconds] (без подписи: её рисует приложение). */
+fun encode(sound: FloatArray, seconds: Int = MAX_SECONDS): List<Gray> {
+    val b = cuts(sound.size, seconds)
+    val x = if (b.last() > sound.size) sound.copyOf(b.last()) else sound
     val cols = max(2, (x.size / SR.toDouble() * COLS).roundToInt())
     val a = analyze(x, cols)
     val top = max(a.max(), 1e-9f) // общий для всех частей: громкость не прыгает
@@ -86,9 +78,11 @@ fun encode(x: FloatArray): List<Gray> {
         val v = (ln1p(K * a[i] / top) / norm).toFloat()
         a[i] = if (v > 0.02f) INK0 + (1 - INK0) * v else 0f
     }
-    return cuts(x).map { (it / SR.toDouble() * COLS).roundToInt() }.zipWithNext { from, to ->
+    val parts = b.map { (it / SR.toDouble() * COLS).roundToInt() }.zipWithNext()
+    val sheet = parts.maxOf { (from, to) -> to - from } // одна ширина - один масштаб на бумаге; полосы и линии кончаются вместе со звуком
+    return parts.map { (from, to) ->
         val w = to - from
-        val img = Gray(w + 2 * SIDE, SQ + THICK + TOP)
+        val img = Gray(sheet + 2 * SIDE, SQ + THICK + TOP)
         for (k in 0 until 3) for (y in (if (k > 0) k * PART - LAP else WHITE) until (if (k < 2) (k + 1) * PART + LAP else AREA - WHITE)) {
             val r = ((AREA - y - 0.5f) * ROWS / AREA - 0.5f).coerceIn(0f, ROWS - 1.001f)
             val i = r.toInt() * cols + from; val u = r - r.toInt()

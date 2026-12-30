@@ -23,6 +23,7 @@ private const val M = 2048 // БПФ: окно WIN посередине, вок�
 private const val OFF = (M - WIN) / 2
 private const val HOP = WIN / 8
 private const val BLOCK = 64 // кадров на задачу, чётное
+private const val EDGE = SR * 3 / 1000 // спад по краям, 3 мс: иначе части, разрезанные посреди звука, щёлкают на стыке
 
 /** Код -> звук: фазы ведутся по пикам спектра, затем уточняются (быстрый Гриффин-Лим). */
 fun synth(code: Code, iterations: Int = 10): FloatArray {
@@ -94,7 +95,7 @@ fun synth(code: Code, iterations: Int = 10): FloatArray {
             }
         }
     }
-    return signal()
+    return signal().also { for (i in 0 until min(EDGE, size / 2)) { val k = (i + 0.5f) / EDGE; it[i] *= k; it[size - 1 - i] *= k } }
 }
 
 /** Отсчёты звука i под отсчётами окна j кадра [f]. */

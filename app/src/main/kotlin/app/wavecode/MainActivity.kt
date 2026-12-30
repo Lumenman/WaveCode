@@ -22,16 +22,22 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.text.TextPaint
 import android.text.TextUtils
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.widget.CheckBox
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.SeekBar
 import android.widget.TextView
 import app.wavecode.core.COLS
 import app.wavecode.core.Code
 import app.wavecode.core.Gray
+import app.wavecode.core.MAX_SECONDS
 import app.wavecode.core.MIN_SECONDS
 import app.wavecode.core.NoCodeException
 import app.wavecode.core.ROWS
@@ -53,13 +59,16 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.Executors
+import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.sqrt
 
 private const val PHOTO = 1
 private const val OPEN = 2
+private val PARTS = listOf(10, 15, 20, MAX_SECONDS) // секунд звука на листе, на выбор
 
-/** Картинка на экране и её место в звуке, мс; [side] - поля слева и справа от кода, доля ширины. */
-private class Page(val image: Bitmap, val from: Int, val ms: Int, val side: Float)
+/** Картинка на экране и её место в звуке, мс; [side] и [end] - где на ней начало и конец звука, доли ширины. */
+private class Page(val image: Bitmap, val from: Int, val ms: Int, val side: Float, val end: Float)
 
 class MainActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
@@ -67,9 +76,17 @@ class MainActivity : Activity() {
     private var pages = emptyList<Page>()
     private var title = "" // имя для сохранённого звука
     @Volatile private var recording = false
-    private var visible = false
     private var opening = false // идёт работа, начатая кнопкой «Открыть», она же её остановит
     @Volatile private var cancelled = false
+    private var held: Page? = null // картинка, на которую опустили палец, и где
+    private var down = 0f
+    private var before = -1 // место в звуке до касания; -1 - возвращать нечего
+    private var zoom = 1f // увеличение картинки и её сдвиг, px экрана
+    private var pan = 0f
+    private var span = 0f // между двумя пальцами и их середина от центра; 0 - двух пальцев нет
+    private var middle = 0f
+    private var scaling = false // пальцы разошлись или сошлись заметно, а не просто двигают картинку
+    private var seen = true // курсор был на экране: на ходу вид листается за ним, только пока картинку не отодвинули
     private var photo: Uri? = null // куда приложение камеры пишет снимок
 
     private val picture by lazy { findViewById<ImageView>(R.id.picture) }
@@ -81,6 +98,12 @@ class MainActivity : Activity() {
     private val recordButton by lazy { findViewById<View>(R.id.record) }
     private val openButton by lazy { findViewById<View>(R.id.open) }
     private val saveButton by lazy { findViewById<View>(R.id.save) }
+    private val settingsButton by lazy { findViewById<View>(R.id.settings) }
+
+    private val settings by lazy { getPreferences(MODE_PRIVATE) }
+    private val part get() = settings.getInt("part", MAX_SECONDS)
+    private val more get() = settings.getBoolean("more", false) // продолжать на следующих листах
+    private val limit get() = if (more) LIMIT else part
 
     @SuppressLint("ClickableViewAccessibility") // то же самое делает доступная полоса перемотки
     override fun onCreate(state: Bundle?) {
@@ -100,11 +123,12 @@ class MainActivity : Activity() {
         }
         recordButton.setOnClickListener { if (recording) stopRecording() else startRecording() }
         saveButton.setOnClickListener { saveSound() }
+        settingsButton.setOnClickListener { askSettings() }
         findViewById<View>(R.id.help).setOnClickListener {
             AlertDialog.Builder(this).setTitle(R.string.help).setMessage(getText(R.string.help_text)).setPositiveButton(android.R.string.ok, null).show()
         }
         play.setOnClickListener { player?.run { if (playing) pause() else play() }; refresh() }
-        picture.setOnTouchListener { _, e -> touch(e.x); true }
+        (picture.parent as View).setOnTouchListener { _, e -> touch(e); true } // не сама картинка: увеличенная, она пересчитала бы координаты
         picture.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> picture.post { refresh() } } // поворот экрана
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar, ms: Int, fromUser: Boolean) { if (fromUser) moveTo(ms) }
@@ -129,8 +153,10 @@ class MainActivity : Activity() {
         val icons = group(R.id.icons)
         val line = group(R.id.line)
         val help = findViewById<View>(R.id.help)
-        (help.parent as ViewGroup).removeView(help)
-        (if (land) icons else line).addView(help)
+        for (v in listOf(settingsButton, help)) {
+            (v.parent as ViewGroup).removeView(v)
+            (if (land) icons else line).addView(v)
+        }
         group(R.id.screen).orientation = if (land) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         group(R.id.controls).orientation = if (land) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         icons.orientation = if (land) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
@@ -139,14 +165,17 @@ class MainActivity : Activity() {
             place(icons, dp(72), fill)
             place(group(R.id.bar), 0, wrap, 3f)
             place(line, 0, wrap, 2f)
-            for (v in listOf(photoButton, recordButton, openButton, help)) place(v, fill, 0, 1f)
+            for (v in listOf(photoButton, recordButton, openButton, settingsButton, help)) place(v, fill, 0, 1f)
         } else {
             place(group(R.id.work), fill, 0, 1f)
             place(icons, fill, wrap)
             place(group(R.id.bar), fill, wrap)
             place(line, fill, wrap)
             for (v in listOf(photoButton, recordButton, openButton)) place(v, 0, dp(64), 1f)
-            place(help, dp(56), dp(48))
+            place(settingsButton, dp(48), dp(48))
+            place(help, dp(36), dp(48))
+            (settingsButton.layoutParams as ViewGroup.MarginLayoutParams).marginEnd = dp(-12) // вплотную к справке, а она - под дискетой
+            (help.layoutParams as ViewGroup.MarginLayoutParams).marginEnd = dp(10)
         }
     }
 
@@ -155,14 +184,8 @@ class MainActivity : Activity() {
         state.putParcelable("photo", photo)
     }
 
-    override fun onResume() {
-        super.onResume()
-        visible = true
-    }
-
     override fun onPause() {
         super.onPause()
-        visible = false
         stopRecording() // в фоне микрофон недоступен; записанное становится кодом
         player?.pause()
         refresh()
@@ -216,7 +239,7 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Снимки по порядку имён: первый звучит сразу, остальные дочитываются и встают в конец. */
+    /** Снимки по порядку имён: первый можно слушать сразу, остальные дочитываются и встают в конец. */
     private fun load(uris: List<Uri>) {
         work(R.string.working) {
             // shortcut: весь звук и картинки в памяти, около 12 МБ на снимок; для сотни снимков хранить на диске
@@ -242,13 +265,12 @@ class MainActivity : Activity() {
                     val sound = samples(x, gain)
                     if (shown.isEmpty()) title = file.second.substringBeforeLast('.')
                         .run { if (files.size > 1) replace(Regex("_\\d+of\\d+$"), "") else this } // «песня_1of3» -> «песня»
-                    shown += Page(image(code), shown.lastOrNull()?.run { from + ms } ?: 0, (x.size * 1000L / SR).toInt(), 0f)
+                    shown += Page(image(code), shown.lastOrNull()?.run { from + ms } ?: 0, (x.size * 1000L / SR).toInt(), 0f, 1f)
                     val ready = shown.toList()
                     val name = title
                     runOnUiThread {
                         if (!isDestroyed) {
                             add(ready, listOf(sound), name)
-                            if (ready.size == 1 && visible) player?.play() // свернули, пока читался снимок: ждёт кнопки
                             refresh()
                         }
                     }
@@ -303,6 +325,7 @@ class MainActivity : Activity() {
     /** Долгая работа вне экрана; [task] возвращает то, что потом сделать на экране. */
     private fun work(what: Int, task: () -> () -> Unit) {
         cancelled = false
+        zoom = 1f
         player?.pause()
         refresh() // кнопка снова «Слушать»
         player?.release()
@@ -327,19 +350,39 @@ class MainActivity : Activity() {
 
     // --- создание кода ---
 
+    /** Сколько звука на листе и можно ли продолжать на следующих. */
+    private fun askSettings() {
+        val row = RadioGroup(this).apply { orientation = LinearLayout.HORIZONTAL } // в строку: лёжа экран низкий
+        for (n in PARTS) row.addView(RadioButton(this).apply { id = n; text = n.toString() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        row.check(part)
+        val next = CheckBox(this).apply { setText(R.string.sheet_more); isChecked = more }
+        val side = (24 * resources.displayMetrics.density).toInt()
+        val view = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(side, side / 3, side, 0)
+            addView(TextView(context).apply { setText(R.string.sheet_part) })
+            addView(row)
+            addView(next)
+        }
+        AlertDialog.Builder(this).setTitle(R.string.settings).setView(view)
+            .setPositiveButton(android.R.string.ok) { _, _ -> settings.edit().putInt("part", row.checkedRadioButtonId).putBoolean("more", next.isChecked).apply() }
+            .setNegativeButton(android.R.string.cancel, null).show()
+    }
+
     private fun startRecording() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
             return requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 0)
         recording = true
+        val part = part; val limit = limit
         work(R.string.record) {
             val x = try {
-                record({ recording }) { s -> runOnUiThread { if (recording) status.text = getString(R.string.recording, s, LIMIT) } }
+                record(limit, { recording }) { s -> runOnUiThread { if (recording) status.text = getString(R.string.recording, s, limit) } }
             } finally {
                 runOnUiThread { stopRecording() } // вышел предел или ошибка
             }
-            create(x, SimpleDateFormat("yyyy-MM-dd HH-mm-ss", Locale.ROOT).format(Date()), false)
+            create(x, SimpleDateFormat("yyyy-MM-dd HH-mm-ss", Locale.ROOT).format(Date()), part)
         }
-        status.text = getString(R.string.recording, 0, LIMIT)
+        status.text = getString(R.string.recording, 0, limit)
         mark(recordButton, true, R.string.record)
         enable(recordButton, true)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -360,11 +403,12 @@ class MainActivity : Activity() {
     }
 
     private fun openSound(uri: Uri) {
+        val part = part; val limit = limit
         work(R.string.making) {
             val name = name(uri)?.substringBeforeLast('.') ?: "WaveCode"
-            val sound = decode(this, uri) { !stopped() }
+            val sound = decode(this, uri, limit) { !stopped() }
             if (stopped()) { { discard(emptyList()) } }
-            else sound?.let { (x, long) -> create(x, name, long) } ?: { status.setText(R.string.no_sound) }
+            else sound?.let { (x, long) -> create(x, name, part, if (!long) "" else if (limit == LIMIT) getString(R.string.cut, LIMIT / 60) else getString(R.string.cut_sheet, limit)) } ?: { status.setText(R.string.no_sound) }
         }
         stoppable()
     }
@@ -379,27 +423,27 @@ class MainActivity : Activity() {
         status.setText(R.string.cancelled)
     }
 
-    /** Звук -> картинки в галерее -> что показать. */
-    private fun create(x: FloatArray, name: String, long: Boolean): () -> Unit {
+    /** Звук -> картинки в галерее по [part] секунд -> что показать; [note] - что ещё сказать пользователю. */
+    private fun create(x: FloatArray, name: String, part: Int, note: String = ""): () -> Unit {
         if (x.size < MIN_SECONDS * SR) return { status.text = getString(R.string.too_short, MIN_SECONDS) }
-        val codes = encode(x)
+        val codes = encode(x, part)
         val shown = mutableListOf<Page>()
         val saved = mutableListOf<Uri>()
         for ((i, g) in codes.withIndex()) {
             if (stopped()) return { discard(saved) }
-            val page = page(g, name, i + 1, codes.size)
+            val cols = readPage(g).cols // без пустого места после звука
+            val page = page(g, name, i + 1, codes.size, cols / COLS)
             val file = (if (codes.size == 1) name else "${name}_${i + 1}of${codes.size}") + ".png"
             saved += save(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, file, "image/png", "Pictures/WaveCode") {
                 if (!page.compress(Bitmap.CompressFormat.PNG, 100, it)) throw IOException(file)
             }
-            val w = minOf(page.width, 2400) // на экране больше не видно
-            val small = Bitmap.createScaledBitmap(page, w, page.height * w / page.width, true)
+            val k = minOf(1.0, sqrt(2e6 / (page.width * page.height))) // для экрана хватает, а все листы трёх минут должны влезть в память
+            val small = Bitmap.createScaledBitmap(page, (page.width * k).toInt(), (page.height * k).toInt(), true)
             if (small !== page) page.recycle()
             shown += Page(small, shown.lastOrNull()?.run { from + ms } ?: 0,
-                ((g.w - 2 * SIDE) / COLS * 1000).toInt(), SIDE.toFloat() / g.w)
+                (cols / COLS * 1000).toInt(), SIDE.toFloat() / g.w, (SIDE + cols).toFloat() / g.w)
         }
-        var text = getString(R.string.saved, x.size / SR.toDouble(), codes.size)
-        if (long) text += " " + getString(R.string.cut, LIMIT / 60)
+        val text = "${getString(R.string.saved, x.size / SR.toDouble(), codes.size)} $note".trim()
         runOnUiThread { // картинки готовы, звук ещё считается
             picture.scaleType = ImageView.ScaleType.FIT_CENTER
             picture.setImageBitmap(shown[0].image)
@@ -411,7 +455,7 @@ class MainActivity : Activity() {
     }
 
     /** Код с подписью справа от образцов серого; на самых коротких кодах для неё нет места. */
-    private fun page(g: Gray, name: String, i: Int, n: Int): Bitmap {
+    private fun page(g: Gray, name: String, i: Int, n: Int, seconds: Double): Bitmap {
         val page = Bitmap.createBitmap(g.w, g.h, Bitmap.Config.ARGB_8888)
         val row = IntArray(g.w)
         for (y in 0 until g.h) {
@@ -419,7 +463,7 @@ class MainActivity : Activity() {
             page.setPixels(row, 0, g.w, 0, y, g.w, 1)
         }
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.BLACK; textSize = 64f }
-        val tail = "   " + getString(R.string.caption, i, n, (g.w - 2 * SIDE) / COLS)
+        val tail = "   " + getString(R.string.caption, i, n, seconds)
         val room = g.w - TEXT_X - 20 - paint.measureText(tail)
         if (room > 0) Canvas(page).drawText(TextUtils.ellipsize(name, paint, room, TextUtils.TruncateAt.END).toString() + tail,
             TEXT_X.toFloat(), TEXT_Y - (paint.ascent() + paint.descent()) / 2, paint)
@@ -504,7 +548,7 @@ class MainActivity : Activity() {
 
     private fun busy(on: Boolean) {
         findViewById<View>(R.id.progress).visibility = if (on) View.VISIBLE else View.GONE
-        for (b in listOf(photoButton, recordButton, openButton)) enable(b, !on)
+        for (b in listOf(photoButton, recordButton, openButton, settingsButton)) enable(b, !on)
         enable(saveButton, !on && player != null)
         if (!on && opening) {
             opening = false
@@ -520,31 +564,89 @@ class MainActivity : Activity() {
 
     private fun moveTo(ms: Int) {
         player?.seek(ms)
-        refresh()
+        refresh(true)
     }
 
-    /** Страница, которая звучит на [ms], и ширина её картинки на экране. */
+    /** Страница, которая звучит на [ms], ширина её картинки на экране и насколько её можно увеличить: пока по высоте видна вся, с полосами. */
     private fun pageAt(ms: Int) = pages.last { it.from <= ms }
     private fun width(p: Page) = if (picture.scaleType == ImageView.ScaleType.FIT_XY) picture.width.toFloat()
         else minOf(picture.width.toFloat(), picture.height * p.image.width / p.image.height.toFloat())
+    private fun limit(p: Page) = if (picture.scaleType == ImageView.ScaleType.FIT_XY) 1f
+        else maxOf(1f, picture.height / (width(p) * p.image.height / p.image.width))
 
-    /** Палец на картинке - место в звуке, в пределах видимой страницы. */
-    private fun touch(x: Float) {
-        val p = pageAt(player?.position ?: return)
-        val u = ((x - picture.width / 2f) / width(p) + 0.5f - p.side) / (1 - 2 * p.side)
-        moveTo(p.from + (u * p.ms).toInt().coerceIn(0, p.ms - 1))
+    /** На сколько увеличенную картинку можно сдвинуть в каждую сторону. */
+    private fun room(p: Page) = maxOf(0f, (width(p) * zoom - picture.width) / 2)
+
+    /**
+     * Палец на картинке - место в звуке, в пределах той, на которую его опустили. Доведённый до её края - соседняя картинка:
+     * начало следующей или конец предыдущей (за 2 с, иначе на ходу звук сразу вернулся бы обратно). Увеличенная сперва листается сама.
+     */
+    private fun touch(e: MotionEvent) {
+        val position = player?.position ?: return
+        if (e.pointerCount > 1) return pinch(e, position)
+        span = 0f
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
+        if (e.action == MotionEvent.ACTION_DOWN) { held = pageAt(position); down = e.x; before = -1 }
+        val p = held ?: return
+        val drag = abs(e.x - down) > slop // касание у края картинку не меняет
+        if (before < 0) {
+            if (!drag && e.action != MotionEvent.ACTION_UP) return // может быть, сейчас ляжет второй палец
+            before = position
+        }
+        val u = ((e.x - picture.width / 2f - pan) / zoom / width(p) + 0.5f - p.side) / (p.end - p.side)
+        val edge = 16 * resources.displayMetrics.density
+        val left = drag && e.x < edge
+        val right = drag && e.x > picture.width - edge
+        val more = left && u > 0 && pan < room(p) || right && u < 1 && pan > -room(p) // увеличенная видна не до конца
+        val to = when {
+            more -> null
+            (left || drag && u <= 0) && p.from > 0 -> maxOf(pageAt(p.from - 1).from, p.from - 2000)
+            (right || drag && u >= 1) && p !== pages.last() -> p.from + p.ms
+            else -> null
+        }
+        if (more || to != null) held = null // одно движение - один шаг
+        moveTo(to ?: (p.from + (u * p.ms).toInt().coerceIn(0, p.ms - 1)))
+        if (more) { pan += (if (left) 0.8f else -0.8f) * picture.width; refresh() }
     }
 
-    /** Курсор, полоса и кнопка - по состоянию проигрывателя; пока играет, повторяется каждый кадр. */
-    private fun refresh() {
+    /** Два пальца увеличивают и двигают картинку; место в звуке остаётся, каким было до касания. */
+    private fun pinch(e: MotionEvent, position: Int) {
+        held = null
+        if (before >= 0) { player?.seek(before); before = -1 }
+        val x = (e.getX(0) + e.getX(1)) / 2 - picture.width / 2f
+        val size = hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1))
+        val move = e.actionMasked == MotionEvent.ACTION_MOVE
+        if (move && span > 0) {
+            if (!scaling && abs(size - span) > ViewConfiguration.get(this).scaledTouchSlop) { scaling = true; span = size }
+            val old = zoom
+            if (scaling) zoom = (zoom * size / span).coerceIn(1f, limit(pageAt(position)))
+            pan = x - (middle - pan) * zoom / old
+        }
+        middle = x
+        if (!move) { span = 0f; scaling = false } // пальцев стало больше или меньше: мерить заново
+        else if (scaling || span == 0f) span = size
+        refresh()
+    }
+
+    /** Картинка, курсор, полоса и кнопка - по состоянию проигрывателя; пока играет, повторяется каждый кадр. [moved] - сменилось место в звуке. */
+    private fun refresh(moved: Boolean = false) {
         val p = player ?: return
         cursor.visibility = View.VISIBLE
         val page = pageAt(p.position)
-        if ((picture.drawable as? BitmapDrawable)?.bitmap !== page.image) picture.setImageBitmap(page.image)
+        if ((picture.drawable as? BitmapDrawable)?.bitmap !== page.image) { picture.setImageBitmap(page.image); seen = true }
         val w = width(page)
         val u = ((p.position - page.from) / page.ms.toFloat()).coerceAtMost(1f)
-        cursor.translationX = picture.width / 2f + w * (page.side + u * (1 - 2 * page.side) - 0.5f)
-        cursor.scaleY = if (page.side > 0) w * page.image.height / page.image.width / picture.height else 1f
+        zoom = zoom.coerceIn(1f, limit(page)) // после поворота экрана
+        val at = picture.width / 2f + w * zoom * (page.side + u * (page.end - page.side) - 0.5f)
+        val screen = 0f..picture.width.toFloat()
+        if (span == 0f && (moved || p.playing && seen) && at + pan !in screen) pan = 0.1f * picture.width - at // курсор ушёл за край: листаем за ним
+        pan = pan.coerceIn(-room(page), room(page))
+        seen = at + pan in screen
+        picture.scaleX = zoom
+        picture.scaleY = zoom
+        picture.translationX = pan
+        cursor.translationX = at + pan
+        cursor.scaleY = if (page.side > 0) w * zoom * page.image.height / page.image.width / picture.height else 1f
         seek.progress = p.position
         mark(play, p.playing, R.string.play, R.string.pause)
         picture.keepScreenOn = p.playing // погасший экран остановил бы звук

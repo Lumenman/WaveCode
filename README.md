@@ -18,7 +18,8 @@ The app has no internet access and no ads. It asks for one permission, the micro
 
 ## Use
 
-- **Make a code.** The red circle records a sound, the folder opens a sound file: from 2 seconds to 3 minutes. A sound longer than 30 seconds is split into several pictures. They are saved to `Pictures/WaveCode`.
+- **Make a code.** The red circle records a sound, the folder opens a sound file. A sheet holds up to 30 seconds of sound. The picture is saved to `Pictures/WaveCode`.
+- **Settings.** The gear to the left of "?" sets how much sound goes on a sheet (10, 15, 20 or 30 seconds) and allows it to continue on next sheets, up to 3 minutes.
 - **Print.** Fit to the page, one picture per sheet. Do not cut off the thick bars or the squares under the code. Both laser and inkjet printers will do.
 - **Read.** Lay the sheet flat, in good light, and tap the camera. Photograph the whole code.
 - **Several parts.** Photograph each one, then tap the folder and select all the pictures at once. They play in the order of their file names.

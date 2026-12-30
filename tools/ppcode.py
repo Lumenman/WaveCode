@@ -24,7 +24,8 @@ SR, ROWS, LOW, N, K = 44100, 600, 65.40625, 1472, 72
 F = LOW * 2 ** (np.arange(ROWS) / 75)  # частоты строк, 8 октав
 BOOST = 10 ** (6 * np.log2(np.clip(F, 120, 4000) / 120) / 20)[:, None]  # подъём верхов 6 дБ/окт: тихие согласные выше шума бумаги
 INK0 = 0.09  # запись начинается с мёртвой зоны принтера
-MAX_S = 30  # длиннее - на несколько картинок
+MAX_S = 30  # больше на один лист не помещается без потери качества
+MIN_PART = 6  # последняя из нескольких дополняется тишиной: на снимке листа, рассчитанного на 30 с, полосы короче не найти
 # Кадр, px картинки. Область звука без разрезов 16:9 = 10 с.
 AREA, GAP, THICK, SIDE, TOP = 1200, 20, 88, 150, 70
 COLS = AREA * 16 / 9 / 10  # столбцов в секунду
@@ -76,29 +77,23 @@ def analyze(x):
     return out
 
 
-def cuts(x):
-    """Границы частей, отсчёты: частей - наименьшее число (не длиннее MAX_S), граница - самые тихие 0.1 с."""
-    h = SR // 50
-    e = np.convolve((x[:len(x) // h * h].reshape(-1, h) ** 2).mean(1), np.ones(5) / 5, "same")
-    top, n = MAX_S * 50, len(x) / h
-    k = 1 if n <= top else int(np.ceil(n / (top - 50)))  # - 1 с: остаётся место для выбора паузы
-    b = [0]
-    for left in range(k - 1, 0, -1):
-        hi = b[-1] + top
-        lo = max(hi - 8 * 50, int(np.ceil(n - left * top)), b[-1] + 50)
-        b.append(lo + int(np.argmin(e[lo:hi])))
-    return [i * h for i in b] + [len(x)]
+def cuts(x, part=MAX_S):
+    """Границы частей, отсчёты: ровно по part секунд, остаток не короче MIN_PART - тогда последняя граница дальше конца звука."""
+    full = (len(x) - 1) // (part * SR)  # целых частей перед последней
+    return [i * part * SR for i in range(full + 1)] + [max(len(x), (full * part + MIN_PART) * SR) if full else len(x)]
 
 
-def encode(x, png):
-    a = analyze(x) * BOOST
+def encode(x, png, seconds=MAX_S):
+    b, files = cuts(x, seconds), []
+    a = analyze(np.pad(x, (0, b[-1] - len(x)))) * BOOST
     v = np.log1p(K * a / max(a.max(), 1e-9)) / np.log1p(K)  # максимум общий: громкость частей не прыгает
-    b, files = cuts(x), []
-    for i, (s, e) in enumerate(zip(b[:-1], b[1:])):
-        part = v[::-1, round(s / SR * COLS):round(e / SR * COLS)]
+    at = [round(s / SR * COLS) for s in b]
+    sheet = int(max(np.diff(at)))  # одна ширина - один масштаб на бумаге; полосы и линии кончаются вместе со звуком
+    for i, (s, e) in enumerate(zip(at[:-1], at[1:])):
+        part = v[::-1, s:min(e, v.shape[1])]
         w = part.shape[1]
         ink = np.where(part > 0.02, INK0 + (1 - INK0) * part, 0)
-        img = Image.new("L", (w + 2 * SIDE, SQ + THICK + TOP), 255)
+        img = Image.new("L", (sheet + 2 * SIDE, SQ + THICK + TOP), 255)
         g = ImageDraw.Draw(img)
         sound = Image.fromarray(np.round(255 * (1 - ink)).astype(np.uint8)).resize((w, AREA), Image.BILINEAR)
         for k in range(3):
@@ -299,6 +294,7 @@ def read_code(path, printer="inkjet"):
     pose = straighten(pose)
     w, sample = pose.w, pose.sample
     px = max(np.linalg.norm(one[0] - one[1]), np.linalg.norm(two[0] - two[1]))
+    assert w <= 1.3 * MAX_S * COLS, "длиннее листа: это не код"
     cols = int(min(px, w))
     x = (np.arange(cols) + 0.5) * w / cols
     # изгиб листа: насколько середины толстых полос ушли от прямой, по столбцам
@@ -372,7 +368,9 @@ def synth(v, seconds, iters=10):
         y = sf.rfft(np.lib.stride_tricks.sliding_window_view(y, N)[::hop][:frames] * win, axis=1)
         e, last = y + 0.99 * (y - last), y
         z = m * e / np.maximum(np.abs(e), 1e-9)
-    return istft(z)
+    y, edge = istft(z), SR * 3 // 1000  # спад по краям, 3 мс: иначе части, разрезанные посреди звука, щёлкают на стыке
+    k = (np.arange(size) + 0.5) / edge
+    return y * np.minimum(1, np.minimum(k, k[::-1]))
 
 
 def main():

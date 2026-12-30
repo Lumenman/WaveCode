@@ -343,7 +343,8 @@ fun readCode(g: Gray, focal: Double): Code {
     var w = pose.w
     val px = max(hypot(one[0].x - one[1].x, one[0].y - one[1].y), hypot(two[0].x - two[1].x, two[0].y - two[1].y))
     val cols = min(px, w).toInt()
-    if (cols < 50) throw NoCodeException()
+    // длиннее листа код не бывает (запас - на неточность пропорций): это не он, а на его чтение не хватило бы памяти
+    if (cols < 50 || w > 1.3 * MAX_SECONDS * COLS) throw NoCodeException()
     fun x(c: Int) = (c + 0.5) * w / cols
 
     // остаток изгиба: насколько середины толстых полос ушли от прямой, по столбцам
@@ -400,13 +401,21 @@ fun readCode(g: Gray, focal: Double): Code {
 }
 
 /** Это сама картинка из [encode], а не снимок: размер её, полосы и белое точно на своих местах. Пересжатие в JPEG не мешает. */
-fun isPage(g: Gray): Boolean = g.h == SQ + THICK + TOP && g.w > 2 * SIDE &&
-    (SIDE + 4 until g.w - SIDE - 4).all { g[it, C1.toInt()] < 50 && g[it, C2.toInt()] < 50 && g[it, TOP / 2] > 205 && g[it, TOP + THICK + GAP / 2] > 205 } &&
-    (0 until g.h).all { g[SIDE / 2, it] > 205 && g[g.w - SIDE / 2, it] > 205 }
+fun isPage(g: Gray): Boolean {
+    if (g.h != SQ + THICK + TOP || g.w <= 2 * SIDE) return false
+    val end = SIDE + length(g)
+    return end > SIDE + THICK && (SIDE + 4 until g.w - SIDE - 4).all { x ->
+        g[x, TOP / 2] > 205 && g[x, TOP + THICK + GAP / 2] > 205 &&
+            listOf(C1, C2).all { y -> x in end - 4..end + 4 || if (x < end) g[x, y.toInt()] < 50 else g[x, y.toInt()] > 205 }
+    } && (0 until g.h).all { g[SIDE / 2, it] > 205 && g[g.w - SIDE / 2, it] > 205 }
+}
+
+/** Длина верхней полосы, она же - звука: у короткой части справа остаётся пустое место. */
+private fun length(g: Gray) = ((SIDE + 4 until g.w - SIDE).firstOrNull { g[it, C1.toInt()] > 127 } ?: (g.w - SIDE)) - SIDE
 
 /** Код прямо из картинки, которую сделал [encode], без снимка: послушать, что в ней записано. */
 fun readPage(g: Gray): Code {
-    val cols = g.w - 2 * SIDE
+    val cols = length(g)
     val v = FloatArray(ROWS * cols)
     for (y in 0 until AREA) {
         val at = (ROWS - 1 - y * ROWS / AREA) * cols

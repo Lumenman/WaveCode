@@ -8,6 +8,7 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.log2
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -107,15 +108,37 @@ class CoreTest {
 
     @Test fun noCode() {
         assertFailsWith<NoCodeException> { readCode(Gray(800, 600), 500.0) }
+        val long = encode(FloatArray(45 * SR) { sin(2 * PI * 1000 * it / SR).toFloat() }, 45).single()
+        assertFailsWith<NoCodeException>("длиннее листа") { readCode(photo(long, 4000, 3000, 0.0), 26 / 43.27 * hypot(4000.0, 3000.0)) }
     }
 
     @Test fun longSoundIsCutIntoParts() {
-        val rnd = java.util.Random(0)
-        for (sec in listOf(5.0, 30.0, 30.5, 57.0, 60.0, 200.0)) {
-            val b = cuts(FloatArray((sec * SR).toInt()) { rnd.nextGaussian().toFloat() }).zipWithNext { a, b -> (b - a) / SR.toDouble() }
-            assertEquals(sec, b.sum(), 0.01)
-            assertTrue(b.min() > 0 && b.max() <= 30.02 && b.size <= sec / 29 + 1, "$sec: $b")
+        for ((sec, parts) in mapOf(2.0 to listOf(2.0), 30.0 to listOf(30.0), 30.1 to listOf(30.0, 6.0), 31.7 to listOf(30.0, 6.0),
+            45.0 to listOf(30.0, 15.0), 60.0 to listOf(30.0, 30.0), 180.0 to List(6) { 30.0 }))
+            assertEquals(parts, cuts((sec * SR).roundToInt()).zipWithNext { a, b -> (b - a) / SR.toDouble() }, "$sec")
+        val pages = encode(FloatArray(23 * SR) { sin(2 * PI * 1000 * it / SR).toFloat() }, 10)
+        assertEquals(3, pages.size)
+        for ((sec, g) in listOf(10.0, 10.0, 6.0).zip(pages)) assertEquals(sec, readPage(g).seconds, 0.005, "листы по 10 с") // до целого столбца
+        assertEquals(1, pages.map { it.w }.distinct().size, "ширина")
+    }
+
+    @Test fun partsHaveOneSizeAndMarksEndWithSound() {
+        val x = FloatArray(33 * SR) { val t = it / SR.toDouble() // вторая часть - 3 с звука и 3 с тишины
+            sin(2 * PI * (if (t < 30) 440 else 1000) * t).toFloat() }
+        val pages = encode(x)
+        assertEquals(2, pages.size)
+        assertEquals(1, pages.map { it.w }.distinct().size, "ширина")
+        val b = listOf(30.0, 6.0)
+        for ((i, g) in pages.withIndex()) {
+            assertTrue(isPage(g))
+            assertEquals(b[i], readPage(g).seconds, 0.01, "часть $i")
+            for (spin in listOf(0.0, 178.0)) assertEquals(b[i], readCode(photo(g, 4000, 3000, spin), 26 / 43.27 * hypot(4000.0, 3000.0)).seconds, 0.03, "снимок части $i, поворот $spin")
         }
+        val y = synth(readPage(pages[1]))
+        assertEquals(0.0, 1200 * log2(hz(y, 0.5, 2.5) / 1000), 5.0, "1000 Гц, центы")
+        assertTrue(abs(y.first()) + abs(y.last()) < 0.02 * y.maxOf { abs(it) }, "края для стыка без щелчка")
+        fun loud(from: Double, to: Double) = ((from * SR).toInt() until (to * SR).toInt()).maxOf { abs(y[it]) }
+        assertTrue(loud(3.1, 5.9) < 0.02 * loud(0.5, 2.5), "после звука тишина")
     }
 
     @Test fun loudPartsAreSoftened() {

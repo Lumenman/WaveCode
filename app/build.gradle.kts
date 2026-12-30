@@ -14,8 +14,8 @@ android {
         applicationId = "app.wavecode"
         minSdk = 29
         targetSdk = 37
-        versionCode = 17
-        versionName = "1.0"
+        versionCode = 25
+        versionName = "1.1"
     }
     if (keyFile.exists()) signingConfigs.create("release") {
         val secret = Properties().apply { keyFile.inputStream().use { load(it) } }.getProperty("password")

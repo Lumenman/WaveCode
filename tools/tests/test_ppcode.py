@@ -70,13 +70,30 @@ def case(name, kw):
     return name, info
 
 
+def parts(name, kw):
+    """Две части одной ширины: полосы кончаются вместе со звуком, пустое место за ними в звук не попадает."""
+    t = np.arange(33 * pc.SR) / pc.SR
+    x = 8000 * np.sin(2 * np.pi * np.where(t < 30, 440, 1000) * t)
+    b, out = np.diff(pc.cuts(x)) / pc.SR, []
+    with tempfile.TemporaryDirectory() as d:
+        files = pc.encode(x, Path(d) / "a.png")
+        assert len({Image.open(f).size for f in files}) == 1, name
+        for f, sec in zip(files, b):
+            photo(f, f.with_suffix(".jpg"), **kw)
+            v, s, _ = pc.read_code(f.with_suffix(".jpg"))
+            assert abs(s - sec) < 0.03, (name, s, sec)
+            out.append(round(float(1000 * (s - sec)), 1))
+    return name, "части, ошибка длины, мс:", *out
+
+
 def test():
-    with Pool(4) as pool:
-        for r in pool.starmap(case, CASES):
-            print(*r)
-    for sec in (5, 30, 30.5, 57, 60, 200):
-        b = np.diff(pc.cuts(np.random.default_rng(0).normal(size=int(sec * pc.SR)))) / pc.SR
-        assert abs(b.sum() - sec) < 0.01 and 0 < b.min() and b.max() <= 30 and len(b) <= sec / 29 + 1, (sec, b)
+    with Pool(3) as pool:
+        for r in [pool.starmap_async(case, CASES), pool.starmap_async(parts, CASES[1:3] + (("мятый лист, лазер", dict(lens=0.02, curl=8, feed=2, printer="laser")),))]:
+            for line in r.get():
+                print(*line)
+    for sec, want in ((2, [2]), (30, [30]), (30.1, [30, 6]), (31.7, [30, 6]), (45, [30, 15]), (60, [30, 30]), (180, [30] * 6)):
+        assert list(np.diff(pc.cuts(np.zeros(round(sec * pc.SR)))) / pc.SR) == want, sec
+    assert list(np.diff(pc.cuts(np.zeros(23 * pc.SR), 10)) / pc.SR) == [10, 10, 6]
     print("ok")
 
 

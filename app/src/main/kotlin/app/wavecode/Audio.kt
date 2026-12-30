@@ -23,15 +23,15 @@ import kotlin.math.max
 /** shortcut: не больше 3 минут звука; весь спектр лежит в памяти, для длинных записей кодировать по частям. */
 const val LIMIT = 180
 
-/** Пишет с микрофона, пока [on] и не вышел предел; [tick] получает секунды. Разрешение спрашивает экран. */
+/** Пишет с микрофона, пока [on] и не вышло [limit] секунд; [tick] получает секунды. Разрешение спрашивает экран. */
 @SuppressLint("MissingPermission")
-fun record(on: () -> Boolean, tick: (Int) -> Unit): FloatArray {
+fun record(limit: Int, on: () -> Boolean, tick: (Int) -> Unit): FloatArray {
     val size = AudioRecord.getMinBufferSize(SR, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
     val mic = AudioRecord(MediaRecorder.AudioSource.MIC, SR, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, max(size, 2 * SR))
     try {
         check(mic.state == AudioRecord.STATE_INITIALIZED) { "AudioRecord" }
         mic.startRecording()
-        val x = FloatArray(LIMIT * SR)
+        val x = FloatArray(limit * SR)
         val b = ShortArray(SR / 10)
         var n = 0
         while (on() && n < x.size) {
@@ -47,8 +47,8 @@ fun record(on: () -> Boolean, tick: (Int) -> Unit): FloatArray {
     }
 }
 
-/** Звуковой файл -> моно с частотой SR и признак, что взято только начало; null - звука в файле нет или [on] велел бросить. */
-fun decode(context: Context, uri: Uri, on: () -> Boolean): Pair<FloatArray, Boolean>? {
+/** Звуковой файл -> моно с частотой SR и признак, что взято только начало, [limit] секунд; null - звука в файле нет или [on] велел бросить. */
+fun decode(context: Context, uri: Uri, limit: Int, on: () -> Boolean): Pair<FloatArray, Boolean>? {
     val file = MediaExtractor()
     var codec: MediaCodec? = null
     try {
@@ -91,8 +91,8 @@ fun decode(context: Context, uri: Uri, on: () -> Boolean): Pair<FloatArray, Bool
                 x[n++] = s / channels
             }
             c.releaseOutputBuffer(o, false)
-            val long = n > LIMIT * rate
-            if (long || info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return resample(x.copyOf(minOf(n, LIMIT * rate)), rate) to long
+            val long = n > limit * rate
+            if (long || info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return resample(x.copyOf(minOf(n, limit * rate)), rate) to long
         }
         return null
     } finally {
@@ -155,7 +155,7 @@ class Player(private val ended: () -> Unit) {
     fun seek(ms: Int) {
         val go = playing
         pause()
-        from = (ms.toLong() * SR / 1000).toInt().coerceIn(0, size)
+        from = ((ms * SR.toLong() + 999) / 1000).toInt().coerceIn(0, size) // вверх, иначе position вернёт ms - 1
         if (go) play()
     }
 
